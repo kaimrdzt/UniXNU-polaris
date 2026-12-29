@@ -33,11 +33,13 @@ jobs:
         run: |
           TREE=$(find out/native -maxdepth 4 -type d -name tree | head -1)
           echo "TREE=$TREE"
-          # Ensure the driver source is present without failing when it is
-          # already identical (cp -R returns 1 on identical dirs under bash -e).
+          # The upstream checkout does not initialize this submodule, so the
+          # driver source must be fetched before staging it into the tree.
+          git -C out/upstream submodule update --init --depth 1 -- drivers/NativeAdreno
+          test -f out/upstream/drivers/NativeAdreno/NativeAdrenoAccelerator.cpp
           if [ ! -f "$TREE/drivers/NativeAdreno/NativeAdrenoAccelerator.cpp" ]; then
             mkdir -p "$TREE/drivers"
-            cp -R out/upstream/drivers/NativeAdreno "$TREE/drivers/" || true
+            cp -R out/upstream/drivers/NativeAdreno "$TREE/drivers/"
           fi
           for s in build-native-adreno-accelerator.py build-mockfs-fixture.py; do
             echo "=== $s ==="
