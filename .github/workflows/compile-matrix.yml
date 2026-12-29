@@ -33,9 +33,12 @@ jobs:
         run: |
           TREE=$(find out/native -maxdepth 4 -type d -name tree | head -1)
           echo "TREE=$TREE"
-          # board.toml does not list NativeAdreno as a module, so copy the
-          # upstream driver source into the assembled tree for this recipe.
-          cp -R out/upstream/drivers/NativeAdreno "$TREE/drivers/"
+          # Ensure the driver source is present without failing when it is
+          # already identical (cp -R returns 1 on identical dirs under bash -e).
+          if [ ! -f "$TREE/drivers/NativeAdreno/NativeAdrenoAccelerator.cpp" ]; then
+            mkdir -p "$TREE/drivers"
+            cp -R out/upstream/drivers/NativeAdreno "$TREE/drivers/" || true
+          fi
           for s in build-native-adreno-accelerator.py build-mockfs-fixture.py; do
             echo "=== $s ==="
             (cd "$TREE" && python3 scripts/"$s") 2>&1 | tee "out/$s.log" || echo "FAILED: $s"
