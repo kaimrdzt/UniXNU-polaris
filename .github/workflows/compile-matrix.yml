@@ -26,6 +26,10 @@ jobs:
           sudo xcode-select -s "$XC"
           xcrun --sdk iphoneos --find mig
           xcrun --sdk iphoneos --find iig
+      - name: Fetch NativeUfs driver source
+        run: |
+          git -C out/upstream submodule update --init --depth 1 -- drivers/NativeUfs
+          test -f out/upstream/drivers/NativeUfs/NativeUfs.cpp
       - name: Build polaris_prelink_defconfig
         run: python3 scripts/build-platform-kernel.py --base out/upstream -j 4 --defconfig polaris_prelink_defconfig
       - name: Optional driver archive recipes from the same build tree
@@ -53,4 +57,5 @@ jobs:
           path: |
             out/native/polaris/kernel/
             out/native/polaris/tree/build/native-adreno-accelerator/
+            out/native/polaris/tree/build/native-ufs/
             out/*.log

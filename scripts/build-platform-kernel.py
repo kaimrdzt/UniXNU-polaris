@@ -78,6 +78,16 @@ def main():
     # Overlay the fixed recipe into the tree so the optional Adreno archive builds.
     shutil.copyfile(ROOT / 'scripts/overlay/build-native-adreno-accelerator.py',
                     ctx.tree / 'scripts/build-native-adreno-accelerator.py')
+    # NativeUfs archive recipe (device-repo overlay; the base tree has no UFS builder).
+    shutil.copyfile(ROOT / 'scripts/overlay/build-native-ufs.py',
+                    ctx.tree / 'scripts/build-native-ufs.py')
+    # IOStorageFamily public headers for NativeUfs (IOKit/storage/*.h).
+    storage_overlay = ROOT / 'scripts/overlay/storage-abi'
+    if storage_overlay.is_dir():
+        storage_dst = ctx.tree / 'build/storage-abi/include'
+        if storage_dst.exists():
+            shutil.rmtree(storage_dst)
+        shutil.copytree(storage_overlay, storage_dst)
     # NativeAdrenoAccelerator.cpp includes ../NativeMetal/OriginalAcceleratorABI.h.
     # The pinned NativeMetal submodule commit does not exist upstream and its
     # main branch lacks that header; supply the audited copy from UniXNU/AdrenoMetal.
@@ -85,6 +95,14 @@ def main():
     metal_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / 'scripts/overlay/OriginalAcceleratorABI.h',
                     metal_dir / 'OriginalAcceleratorABI.h')
+    # NativeUfs (drivers/NativeUfs submodule) is not part of the kernel source
+    # tree; stage it so the archive recipe (build-native-ufs.py) can compile it.
+    ufs_src = base / 'drivers/NativeUfs'
+    if (ufs_src / 'NativeUfs.cpp').is_file():
+        ufs_dst = ctx.tree / 'drivers/NativeUfs'
+        if not (ufs_dst / 'NativeUfs.cpp').is_file():
+            ufs_dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(ufs_src, ufs_dst)
     env = {key: value for key, value in os.environ.items() if not key.startswith(('XNU_', 'UNIXNU_'))}
     env.update(kernel.xnu_env(ctx))
     env.update(kernel.version_env(modules))
@@ -93,7 +111,7 @@ def main():
     obj = ctx.tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
     bootstrap = dict(env, XNU_SOURCE_CORECRYPTO14='0', XNU_SOURCE_PTHREAD='0',
                      XNU_ARM_DT_PLATFORM='0', XNU_ARMCPU='0', XNU_NATIVE_ARCH_TIMER='0',
-                     XNU_SOURCE_MOCKFS='0', XNU_BOOT_PROGRESS='0')
+                     XNU_SOURCE_MOCKFS='0', XNU_BOOT_PROGRESS='0', XNU_NATIVE_UFS='0')
     print('Bootstrap pass: compiling XNU records before external archives', flush=True)
     bootstrap_failed = False
     try:
