@@ -9,12 +9,22 @@ kernel link (build-xnu-4k-baseline.sh, XNU_NATIVE_UFS=1) force-loads it.
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/native-ufs'
 OUT.mkdir(parents=True, exist_ok=True)
+
+# IOStorageFamily public headers (IOKit/storage/*.h) are staged by the device
+# overlay into build/storage-abi/include; TargetConditionals.h comes from the SDK.
+storage_include = ROOT / 'build/storage-abi/include'
+if not (storage_include / 'IOKit/storage/IOBlockStorageDevice.h').is_file():
+    sys.exit('storage headers missing under build/storage-abi/include')
+if not (storage_include / 'TargetConditionals.h').is_file():
+    sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
+    shutil.copyfile(Path(sdk) / 'usr/include/TargetConditionals.h', storage_include / 'TargetConditionals.h')
 
 source = ROOT / 'drivers/NativeUfs/NativeUfs.cpp'
 if not source.is_file():
@@ -39,7 +49,8 @@ while i < len(args):
         i += 1
 for include in ('osfmk', 'bsd', 'iokit', 'libkern', 'pexpert', 'security'):
     cmd += ['-I', str(ROOT / '.cache/xnu-work' / include)]
-cmd += ['-I', str(ROOT / 'drivers/NativeUfs'), '-Wno-error=unknown-warning-option', '-Wno-unused-parameter']
+cmd += ['-I', str(storage_include), '-I', str(ROOT / 'drivers/NativeUfs'),
+        '-Wno-error=unknown-warning-option', '-Wno-unused-parameter']
 subprocess.run(cmd, cwd=record['directory'], check=True)
 
 archive = OUT / 'libNativeUfs.a'

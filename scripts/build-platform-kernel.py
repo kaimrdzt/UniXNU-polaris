@@ -81,6 +81,13 @@ def main():
     # NativeUfs archive recipe (device-repo overlay; the base tree has no UFS builder).
     shutil.copyfile(ROOT / 'scripts/overlay/build-native-ufs.py',
                     ctx.tree / 'scripts/build-native-ufs.py')
+    # IOStorageFamily public headers for NativeUfs (IOKit/storage/*.h).
+    storage_overlay = ROOT / 'scripts/overlay/storage-abi'
+    if storage_overlay.is_dir():
+        storage_dst = ctx.tree / 'build/storage-abi/include'
+        if storage_dst.exists():
+            shutil.rmtree(storage_dst)
+        shutil.copytree(storage_overlay, storage_dst)
     # NativeAdrenoAccelerator.cpp includes ../NativeMetal/OriginalAcceleratorABI.h.
     # The pinned NativeMetal submodule commit does not exist upstream and its
     # main branch lacks that header; supply the audited copy from UniXNU/AdrenoMetal.
