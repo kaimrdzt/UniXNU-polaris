@@ -51,7 +51,13 @@ for include in ('osfmk', 'bsd', 'iokit', 'libkern', 'pexpert', 'security'):
     cmd += ['-I', str(ROOT / '.cache/xnu-work' / include)]
 cmd += ['-I', str(storage_include), '-I', str(ROOT / 'drivers/NativeUfs'),
         '-Wno-error=unknown-warning-option', '-Wno-unused-parameter']
-subprocess.run(cmd, cwd=record['directory'], check=True)
+result = subprocess.run(cmd, cwd=record['directory'], capture_output=True, text=True)
+output = (result.stdout or '') + (result.stderr or '')
+(OUT / 'compile.log').write_text(output)
+if result.returncode:
+    errors = [line for line in output.splitlines() if 'error' in line.lower()]
+    print('\n'.join(errors[:30]))
+    raise SystemExit(f'NativeUfs compile failed rc={result.returncode}; see build/native-ufs/compile.log')
 
 archive = OUT / 'libNativeUfs.a'
 archive.unlink(missing_ok=True)
