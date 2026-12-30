@@ -81,10 +81,41 @@ asm.write_text(''.join(f'.globl {n}\n.set {n}, {a:#x}\n' for n, a in sorted(bind
 sdk = run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
 run(['xcrun', 'clang', '-target', 'arm64-apple-ios17.0', '-isysroot', sdk, '-c', asm, '-o', OUT / 'original-bindings.o'])
 
-llvm = Path(run(['brew', '--prefix', 'llvm'], text=True).strip()) / 'bin'
 late = OUT / 'NativeAdrenoAccelerator.late.o'
-run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
-     '--globalize-symbol=__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp', obj, late])
+# Same effect as `llvm-objcopy --remove-section=__DATA,__mod_init_func
+# --globalize-symbol=__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp`, done
+# directly on the MH_OBJECT: LLVM 18's llvm-objcopy rejects both options for
+# Mach-O and Homebrew ships no x86_64 macOS bottle of newer LLVM.
+b = bytearray(obj.read_bytes())
+ncmds = struct.unpack_from('<I', b, 16)[0]
+off = 32
+removed = False
+for _ in range(ncmds):
+    cmd, cmdsize = struct.unpack_from('<II', b, off)
+    if cmd == 0x19:  # LC_SEGMENT_64
+        nsects = struct.unpack_from('<I', b, off + 64)[0]
+        for i in range(nsects):
+            s = off + 72 + i * 80
+            sect = bytes(b[s:s + 16]).rstrip(b'\0')
+            seg = bytes(b[s + 16:s + 32]).rstrip(b'\0')
+            if sect == b'__mod_init_func' and seg == b'__DATA':
+                struct.pack_into('<Q', b, s + 40, 0)   # size
+                struct.pack_into('<I', b, s + 48, 0)   # offset
+                struct.pack_into('<I', b, s + 56, 0)   # reloff
+                struct.pack_into('<I', b, s + 60, 0)   # nreloc
+                removed = True
+    elif cmd == 0x2:  # LC_SYMTAB
+        symoff, nsyms, stroff, _ = struct.unpack_from('<4I', b, off + 8)
+        for k in range(nsyms):
+            e = symoff + k * 16
+            n_strx, n_type = struct.unpack_from('<IB', b, e)
+            end = b.index(0, stroff + n_strx)
+            if bytes(b[stroff + n_strx:end]) == b'__GLOBAL__sub_I_NativeAdrenoAccelerator.cpp':
+                b[e + 4] = n_type | 0x01  # N_EXT
+    off += cmdsize
+if not removed:
+    sys.exit('__DATA,__mod_init_func not found in NativeAdrenoAccelerator.o')
+late.write_bytes(bytes(b))
 
 
 def code(p):
