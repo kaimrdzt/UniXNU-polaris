@@ -108,23 +108,35 @@ def build(*, cpu_count=1, dram_size=DRAM_SIZE_6, owned_memory_size=0x40000000, s
             ('darwinboot-memory-size', u64(owned_memory_size)),
             ('darwinboot-memory-range', u64(DRAM_BASE, dram_size)),
             ('crypto-hash-method', b'sha2-384\0'),
+            ('amfi-only-platform-code', u32(1)),
             *empty_nvram_proxy(),
-        ], [node('memory-map'), node('manifest-properties')]),
+        ], [node('memory-map', [('RAMDisk', bytes(16)), ('TrustCache', bytes(16))]), node('manifest-properties')]),
         node('cpus', [('#address-cells', u32(1)), ('#size-cells', u32(0))], cpus),
         node('psci', [('compatible', b'arm,psci-1.0\0'), ('method', b'smc\0')]),
-        node('defaults', [('sleep-disabled', u32(1))]), node('options'),
+        node('defaults', [('sleep-disabled', u32(1)), ('vmm-present', u32(1))]), node('options'),
         node('product', [('product-name', b'Mi MIX 2S\0'),
                          ('model', b'xiaomi,polaris\0')]),
         node('arm-io', [
             ('device_type', b'polaris-io\0'),
             ('#address-cells', u32(2)), ('#size-cells', u32(2)),
             ('ranges', u64(0, ARMIO_BASE, 0x100000000 - ARMIO_BASE)),
-        ], [node('intc', [
-            ('compatible', b'arm,gic-v3\0'), ('interrupt-controller', b''),
-            ('reg', u64(GICD - ARMIO_BASE, 0x10000, GICR - ARMIO_BASE, 0x100000)),
-            ('redistributor-stride', u64(0x20000)),
-            ('virtual-timer-intid', u32(TIMER_INTID)),
-        ])]),
+        ], [
+            node('intc', [
+                ('compatible', b'arm,gic-v3\0'), ('interrupt-controller', b''),
+                ('reg', u64(GICD - ARMIO_BASE, 0x10000, GICR - ARMIO_BASE, 0x100000)),
+                ('redistributor-stride', u64(0x20000)),
+                ('virtual-timer-intid', u32(TIMER_INTID)),
+            ]),
+            # SDM845 UFS host controller (Linux sdm845.dtsi ufshc@1d84000).
+            # Descriptive node for NativeUfs IOPlatformDevice matching; the
+            # driver maps the physical window itself and does no MMIO unless
+            # native-ufs-probe / native-ufs-root is requested.
+            node('ufshc@1d84000', [
+                ('compatible', b'qcom,sdm845-ufshc\0qcom,ufshc\0jedec,ufs-2.0\0'),
+                ('reg', u64(0x01d84000 - ARMIO_BASE, 0x2500)),
+                ('lanes-per-direction', u32(2)),
+            ]),
+        ]),
     ])
 
 
