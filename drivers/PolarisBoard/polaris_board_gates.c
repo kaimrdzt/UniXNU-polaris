@@ -1,6 +1,20 @@
 #include "polaris_board.h"
 
-#include <string.h>
+/* Freestanding string compare: kernel code must not depend on libc. */
+static int polaris_streq(const char *a, const char *b)
+{
+    if (!a || !b) {
+        return 0;
+    }
+    while (*a && *b) {
+        if (*a != *b) {
+            return 0;
+        }
+        ++a;
+        ++b;
+    }
+    return *a == *b;
+}
 
 /* Fail-closed board identity gate. Called before any polaris-specific MMIO. */
 int polaris_board_match(const struct polaris_board_id *id)
@@ -8,10 +22,10 @@ int polaris_board_match(const struct polaris_board_id *id)
     if (!id || !id->model || !id->soc) {
         return POLARIS_GATE_REFUSED;
     }
-    if (strcmp(id->model, POLARIS_COMPAT) != 0) {
+    if (!polaris_streq(id->model, POLARIS_COMPAT)) {
         return POLARIS_GATE_REFUSED;
     }
-    if (strcmp(id->soc, POLARIS_SOC_COMPAT) != 0) {
+    if (!polaris_streq(id->soc, POLARIS_SOC_COMPAT)) {
         return POLARIS_GATE_REFUSED;
     }
     return POLARIS_GATE_ALLOWED;
