@@ -85,6 +85,14 @@ def main():
     metal_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / 'scripts/overlay/OriginalAcceleratorABI.h',
                     metal_dir / 'OriginalAcceleratorABI.h')
+    # NativeUfs (drivers/NativeUfs submodule) is not part of the kernel source
+    # tree; stage it so the archive recipe (build-native-ufs.py) can compile it.
+    ufs_src = base / 'drivers/NativeUfs'
+    if (ufs_src / 'NativeUfs.cpp').is_file():
+        ufs_dst = ctx.tree / 'drivers/NativeUfs'
+        if not (ufs_dst / 'NativeUfs.cpp').is_file():
+            ufs_dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(ufs_src, ufs_dst)
     env = {key: value for key, value in os.environ.items() if not key.startswith(('XNU_', 'UNIXNU_'))}
     env.update(kernel.xnu_env(ctx))
     env.update(kernel.version_env(modules))
@@ -93,7 +101,7 @@ def main():
     obj = ctx.tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
     bootstrap = dict(env, XNU_SOURCE_CORECRYPTO14='0', XNU_SOURCE_PTHREAD='0',
                      XNU_ARM_DT_PLATFORM='0', XNU_ARMCPU='0', XNU_NATIVE_ARCH_TIMER='0',
-                     XNU_SOURCE_MOCKFS='0', XNU_BOOT_PROGRESS='0')
+                     XNU_SOURCE_MOCKFS='0', XNU_BOOT_PROGRESS='0', XNU_NATIVE_UFS='0')
     print('Bootstrap pass: compiling XNU records before external archives', flush=True)
     bootstrap_failed = False
     try:

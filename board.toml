@@ -17,6 +17,7 @@ archives = [
   "build-arm-driver.py ArmCpu",
   "build-libpthread-kernel.py",
   "build-mockfs-fixture.py",
+  "build-native-ufs.py",
 ]
 
 [payload]
