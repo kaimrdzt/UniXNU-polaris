@@ -29,6 +29,31 @@ if not (storage_include / 'TargetConditionals.h').is_file():
 source = ROOT / 'drivers/NativeUfs/NativeUfs.cpp'
 if not source.is_file():
     sys.exit('NativeUfs source missing: drivers/NativeUfs submodule not staged')
+# Bring-up build without NATIVE_VERIFIED_BLOCK: the pinned driver defines the
+# diagnostic timer helpers only under that macro while read() uses them
+# unconditionally. Compile a local copy with those helpers moved out of the #if.
+src_dir = OUT / 'src'
+src_dir.mkdir(parents=True, exist_ok=True)
+text = source.read_text()
+_timer = 'static inline uint64_t timerTicks (void) {uint64_t v; __asm__ volatile ("isb\\n\\tmrs %0, cntpct_el0" : "=r" (v)); return v;}\n'
+old = ("#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK\n"
+       "volatile uint64_t native_ufs_verified_blocks = 0;\n"
+       "// Time spent hashing/verifying and reading from the UFS transport, in generic-timer ticks (diagnostic only).\n"
+       "volatile uint64_t native_ufs_verify_ticks = 0, native_ufs_read_ticks = 0;\n"
+       + _timer +
+       "volatile uint32_t native_ufs_integrity_failures = 0;\n")
+new = ("volatile uint64_t native_ufs_read_ticks = 0;\n"
+       + _timer +
+       "#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK\n"
+       "volatile uint64_t native_ufs_verified_blocks = 0;\n"
+       "volatile uint64_t native_ufs_verify_ticks = 0;\n"
+       "volatile uint32_t native_ufs_integrity_failures = 0;\n")
+if old in text:
+    text = text.replace(old, new, 1)
+elif new not in text:
+    sys.exit('NativeUfs.cpp timer helper block changed upstream')
+source = src_dir / 'NativeUfs.cpp'
+source.write_text(text)
 
 record = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
 obj = OUT / 'NativeUfs.o'
