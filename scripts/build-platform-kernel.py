@@ -103,6 +103,25 @@ def main():
         if not (ufs_dst / 'NativeUfs.cpp').is_file():
             ufs_dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(ufs_src, ufs_dst)
+            # Bring-up build without NATIVE_VERIFIED_BLOCK: the diagnostic timer
+            # helpers are only defined under that macro while read() uses them
+            # unconditionally. Move them out of the conditional block.
+            ufs_cpp = ufs_dst / 'NativeUfs.cpp'
+            text = ufs_cpp.read_text()
+            old = ("#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK\n"
+                   "volatile uint64_t native_ufs_verified_blocks = 0;\n"
+                   "// Time spent hashing/verifying and reading from the UFS transport, in generic-timer ticks (diagnostic only).\n"
+                   "volatile uint64_t native_ufs_verify_ticks = 0, native_ufs_read_ticks = 0;\n"
+                   "static inline uint64_t timerTicks (void) {uint64_t v; __asm__ volatile (\"isb\\n\\tmrs %0, cntpct_el0\" : \"=r\" (v)); return v;}\n"
+                   "volatile uint32_t native_ufs_integrity_failures = 0;\n")
+            new = ("volatile uint64_t native_ufs_read_ticks = 0;\n"
+                   "static inline uint64_t timerTicks (void) {uint64_t v; __asm__ volatile (\"isb\\n\\tmrs %0, cntpct_el0\" : \"=r\" (v)); return v;}\n"
+                   "#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK\n"
+                   "volatile uint64_t native_ufs_verified_blocks = 0;\n"
+                   "volatile uint64_t native_ufs_verify_ticks = 0;\n"
+                   "volatile uint32_t native_ufs_integrity_failures = 0;\n")
+            assert text.count(old) == 1, 'NativeUfs.cpp timer helper block changed upstream'
+            ufs_cpp.write_text(text.replace(old, new))
     env = {key: value for key, value in os.environ.items() if not key.startswith(('XNU_', 'UNIXNU_'))}
     env.update(kernel.xnu_env(ctx))
     env.update(kernel.version_env(modules))
