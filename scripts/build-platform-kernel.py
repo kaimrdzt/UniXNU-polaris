@@ -78,6 +78,9 @@ def main():
     # Overlay the fixed recipe into the tree so the optional Adreno archive builds.
     shutil.copyfile(ROOT / 'scripts/overlay/build-native-adreno-accelerator.py',
                     ctx.tree / 'scripts/build-native-adreno-accelerator.py')
+    # NativeUfs archive recipe (device-repo overlay; the base tree has no UFS builder).
+    shutil.copyfile(ROOT / 'scripts/overlay/build-native-ufs.py',
+                    ctx.tree / 'scripts/build-native-ufs.py')
     # NativeAdrenoAccelerator.cpp includes ../NativeMetal/OriginalAcceleratorABI.h.
     # The pinned NativeMetal submodule commit does not exist upstream and its
     # main branch lacks that header; supply the audited copy from UniXNU/AdrenoMetal.
