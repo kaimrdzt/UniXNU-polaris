@@ -19,13 +19,23 @@ jobs:
           path: out/upstream
       - name: Tools
         run: |
-          brew install cmake ninja unifdef llvm lld
+          brew install cmake ninja unifdef
           XC=/Applications/Xcode_26.2.app
           test -d "$XC"
           echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
           sudo xcode-select -s "$XC"
           xcrun --sdk iphoneos --find mig
           xcrun --sdk iphoneos --find iig
+          # Homebrew's llvm formula has no x86_64 macOS bottle and would build
+          # from source for over an hour. Reuse the preinstalled llvm@18 (ships
+          # lld and llvm-objcopy) via the prefixes the recipes look for.
+          LLVM18="$(brew --prefix llvm@18)"
+          test -x "$LLVM18/bin/clang"
+          OPT="$(brew --prefix)/opt"
+          [ -e "$OPT/llvm" ] || ln -s "$LLVM18" "$OPT/llvm"
+          [ -e "$OPT/lld" ] || ln -s "$LLVM18" "$OPT/lld"
+          "$LLVM18/bin/llvm-objcopy" --version | head -1
+          "$LLVM18/bin/ld64.lld" --version | head -1
       - name: Build polaris_prelink_defconfig
         run: python3 scripts/build-platform-kernel.py --base out/upstream -j 4 --defconfig polaris_prelink_defconfig
       - name: Optional driver archive recipes from the same build tree
