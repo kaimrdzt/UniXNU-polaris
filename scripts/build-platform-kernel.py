@@ -94,6 +94,12 @@ def main():
         if storage_src_dst.exists():
             shutil.rmtree(storage_src_dst)
         shutil.copytree(storage_src, storage_src_dst)
+    ufs_sdm845 = ROOT / 'scripts/overlay/ufs-sdm845'
+    if ufs_sdm845.is_dir():
+        ufs_sdm845_dst = ctx.tree / 'build/native-ufs/sdm845'
+        if ufs_sdm845_dst.exists():
+            shutil.rmtree(ufs_sdm845_dst)
+        shutil.copytree(ufs_sdm845, ufs_sdm845_dst)
     # NativeAdrenoAccelerator.cpp includes ../NativeMetal/OriginalAcceleratorABI.h.
     # The pinned NativeMetal submodule commit does not exist upstream and its
     # main branch lacks that header; supply the audited copy from UniXNU/AdrenoMetal.

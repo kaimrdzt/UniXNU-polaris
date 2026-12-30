@@ -58,6 +58,36 @@ if old in text:
     text = text.replace(old, new, 1)
 elif new not in text:
     sys.exit('NativeUfs.cpp timer helper block changed upstream')
+
+# SDM845/polaris bring-up adaptation (applied to a local copy, never to the
+# pinned submodule): match qcom,sdm845-ufshc, use SDM845 GCC offsets from
+# GccUfs.h, use the SDM845 UFS SMMU stream 0x100, and avoid mapping SM8550's
+# GCC_UFS_MEM_PHY_GDSCR (0x9e000), which does not exist on SDM845.
+sdm845 = ROOT / 'build/native-ufs/sdm845'
+if not (sdm845 / 'GccUfs.h').is_file():
+    sys.exit('SDM845 GccUfs.h missing under build/native-ufs/sdm845')
+sdm845_patches = [
+    ('match = text && contains (text, data->getLength (), "qcom,sm8550-ufshc");',
+     'match = text && (contains (text, data->getLength (), "qcom,sm8550-ufshc") || contains (text, data->getLength (), "qcom,sdm845-ufshc"));'),
+    ('match = text && contains (text, string->getLength (), "qcom,sm8550-ufshc");',
+     'match = text && (contains (text, string->getLength (), "qcom,sm8550-ufshc") || contains (text, string->getLength (), "qcom,sdm845-ufshc"));'),
+    ('  uintptr_t memPhy = mapPhys (GCC_BASE + 0x9e000, 0x1000, memPhyMap);',
+     '  uintptr_t memPhy = 0;  // SDM845 has no GCC_UFS_MEM_PHY_GDSCR'),
+    ('  if (!gcc || !memPhy) {', '  if (!gcc) {'),
+    ('  uint32_t memGdsc = read32 (memPhy, 0);', '  uint32_t memGdsc = 0;  // SDM845: no second UFS PHY GDSC'),
+    ('smmuBypassStream (0x60, gHost.smmuMap, report, gHost.phys, kDmaBytes);',
+     'smmuBypassStream (0x100, gHost.smmuMap, report, gHost.phys, kDmaBytes);'),
+    ('smmuBypassStream (0x60, smmuMap, smmuReport, phys, 16384);',
+     'smmuBypassStream (0x100, smmuMap, smmuReport, phys, 16384);'),
+    ('(((smr ^ 0x60U) & 0x7fffU) & ~mask) == 0',
+     '(((smr ^ 0x100U) & 0x7fffU) & ~mask) == 0'),
+    ('"sid0x60 match=%x smr=%08x s2cr=%08x"',
+     '"sid0x100 match=%x smr=%08x s2cr=%08x"'),
+]
+for before, after in sdm845_patches:
+    if before not in text:
+        sys.exit(f'NativeUfs.cpp SDM845 patch anchor missing: {before}')
+    text = text.replace(before, after)
 ufs_src = src_dir / 'NativeUfs.cpp'
 ufs_src.write_text(text)
 
@@ -86,7 +116,7 @@ def compile_cpp(src, obj):
         i += 1
     for include in ('osfmk', 'bsd', 'iokit', 'libkern', 'pexpert', 'security'):
         cmd += ['-I', str(ROOT / '.cache/xnu-work' / include)]
-    cmd += ['-I', str(storage_include), '-I', str(ROOT / 'drivers/NativeUfs'),
+    cmd += ['-I', str(sdm845), '-I', str(storage_include), '-I', str(ROOT / 'drivers/NativeUfs'),
             '-Wno-error=unknown-warning-option', '-Wno-unused-parameter',
             '-Wno-deprecated-declarations', '-Wno-c99-designator',
             '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion']
