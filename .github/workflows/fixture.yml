@@ -1,0 +1,34 @@
+name: Native User Fixture
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - name: Fetch pinned UniXNU base
+        run: |
+          git init out/upstream
+          git -C out/upstream remote add origin https://github.com/UniXNU/UniXNU.git
+          git -C out/upstream fetch --depth 1 origin 37987aea410691df3c1e0e146a1bfd6127932149
+          git -C out/upstream checkout FETCH_HEAD
+          git -C out/upstream log --oneline -1
+      - name: Select Xcode and iPhoneOS SDK
+        run: |
+          if [ -d /Applications/Xcode_26.2.app ]; then sudo xcode-select -s /Applications/Xcode_26.2.app; fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+      - name: Build native-user fixture
+        run: |
+          cd out/upstream
+          python3 scripts/build-native-user-fixture.py --output build/native-user-fixture
+          ls -l build/native-user-fixture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-user-fixture
+          path: out/upstream/build/native-user-fixture/
