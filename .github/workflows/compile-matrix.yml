@@ -19,7 +19,11 @@ jobs:
           path: out/upstream
       - name: Tools
         run: |
-          brew install cmake ninja unifdef
+          # cmake and ninja are preinstalled on the image; brew has no x86_64
+          # macOS 15 bottles for them (source builds take many minutes).
+          brew install unifdef
+          cmake --version | head -1
+          ninja --version
           XC=/Applications/Xcode_26.2.app
           test -d "$XC"
           echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
