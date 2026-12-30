@@ -5,11 +5,17 @@ Mirrors how the sheng board wires build/native-ufs/libNativeUfs.a: compile the
 driver source with a recorded XNU C++ compile command (the tree's own compile
 records carry the exact header/include layout) and archive the object. The
 kernel link (build-xnu-4k-baseline.sh, XNU_NATIVE_UFS=1) force-loads it.
+
+NativeUfsBlock derives from IOBlockStorageDevice, which the source kernel does
+not carry (it normally lives in the IOStorageFamily kext). Compile the public
+Darwin 23 implementation from apple-oss-distributions/IOStorageFamily into the
+same archive so the kernel link resolves the vtable and base methods.
 """
 import hashlib
 import json
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -52,43 +58,105 @@ if old in text:
     text = text.replace(old, new, 1)
 elif new not in text:
     sys.exit('NativeUfs.cpp timer helper block changed upstream')
-source = src_dir / 'NativeUfs.cpp'
-source.write_text(text)
+ufs_src = src_dir / 'NativeUfs.cpp'
+ufs_src.write_text(text)
+
+base_src = ROOT / 'build/storage-abi/src/IOBlockStorageDevice.cpp'
+if not base_src.is_file():
+    sys.exit('IOBlockStorageDevice.cpp missing under build/storage-abi/src')
 
 record = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
-obj = OUT / 'NativeUfs.o'
-cmd, i, args = [], 0, record['arguments']
-while i < len(args):
-    v = args[i]
-    if v == record['file']:
-        cmd.append(str(source))
-    elif v == '-o':
-        cmd += ['-o', str(obj)]
+
+
+def compile_cpp(src, obj):
+    cmd, i, args = [], 0, record['arguments']
+    while i < len(args):
+        v = args[i]
+        if v == record['file']:
+            cmd.append(str(src))
+        elif v == '-o':
+            cmd += ['-o', str(obj)]
+            i += 1
+        elif v in ('-MF', '-MJ', '-MT', '-MQ') or v in ('-MD', '-MP'):
+            pass
+        elif v == '-Xclang' and args[i + 1].startswith('-W'):
+            i += 1
+        elif not v.startswith('-W'):
+            cmd.append(v)
         i += 1
-    elif v == '-Xclang' and args[i + 1].startswith('-W'):
-        i += 1
-    elif not v.startswith('-W') and v not in ('-MD', '-MP'):
-        cmd.append(v)
-    i += 1
-    if v in ('-MF', '-MJ'):
-        i += 1
-for include in ('osfmk', 'bsd', 'iokit', 'libkern', 'pexpert', 'security'):
-    cmd += ['-I', str(ROOT / '.cache/xnu-work' / include)]
-cmd += ['-I', str(storage_include), '-I', str(ROOT / 'drivers/NativeUfs'),
-        '-Wno-error=unknown-warning-option', '-Wno-unused-parameter']
-result = subprocess.run(cmd, cwd=record['directory'], capture_output=True, text=True)
-output = (result.stdout or '') + (result.stderr or '')
-(OUT / 'compile.log').write_text(output)
-if result.returncode:
-    errors = [line for line in output.splitlines() if 'error' in line.lower()]
-    print('\n'.join(errors[:30]))
-    raise SystemExit(f'NativeUfs compile failed rc={result.returncode}; see build/native-ufs/compile.log')
+    for include in ('osfmk', 'bsd', 'iokit', 'libkern', 'pexpert', 'security'):
+        cmd += ['-I', str(ROOT / '.cache/xnu-work' / include)]
+    cmd += ['-I', str(storage_include), '-I', str(ROOT / 'drivers/NativeUfs'),
+            '-Wno-error=unknown-warning-option', '-Wno-unused-parameter',
+            '-Wno-deprecated-declarations', '-Wno-c99-designator',
+            '-Wno-reorder-init-list', '-Wno-deprecated-enum-enum-conversion']
+    result = subprocess.run(cmd, cwd=record['directory'], capture_output=True, text=True)
+    output = (result.stdout or '') + (result.stderr or '')
+    if result.returncode:
+        errors = [line for line in output.splitlines() if 'error' in line.lower()]
+        return result.returncode, output, '\n'.join(errors[:30])
+    return 0, output, ''
+
+
+def strip_mod_init(obj, symbol_name):
+    """Same effect as llvm-objcopy --remove-section=__DATA,__mod_init_func
+    --globalize-symbol=<symbol_name>, done directly on the MH_OBJECT so it
+    works with LLVM 18's llvm-objcopy on Intel macOS."""
+    b = bytearray(obj.read_bytes())
+    ncmds = struct.unpack_from('<I', b, 16)[0]
+    off = 32
+    removed = False
+    for _ in range(ncmds):
+        cmd, cmdsize = struct.unpack_from('<II', b, off)
+        if cmd == 0x19:  # LC_SEGMENT_64
+            nsects = struct.unpack_from('<I', b, off + 64)[0]
+            for i in range(nsects):
+                s = off + 72 + i * 80
+                sect = bytes(b[s:s + 16]).rstrip(b'\0')
+                seg = bytes(b[s + 16:s + 32]).rstrip(b'\0')
+                if sect == b'__mod_init_func' and seg == b'__DATA':
+                    struct.pack_into('<Q', b, s + 40, 0)   # size
+                    struct.pack_into('<I', b, s + 48, 0)   # offset
+                    struct.pack_into('<I', b, s + 56, 0)   # reloff
+                    struct.pack_into('<I', b, s + 60, 0)   # nreloc
+                    removed = True
+        elif cmd == 0x2:  # LC_SYMTAB
+            symoff, nsyms, stroff, _ = struct.unpack_from('<4I', b, off + 8)
+            for k in range(nsyms):
+                e = symoff + k * 16
+                n_strx, n_type = struct.unpack_from('<IB', b, e)
+                end = b.index(0, stroff + n_strx)
+                if bytes(b[stroff + n_strx:end]) == symbol_name.encode():
+                    b[e + 4] = n_type | 0x01  # N_EXT
+        off += cmdsize
+    if not removed:
+        sys.exit(f'__DATA,__mod_init_func not found in {obj.name}')
+    late = obj.with_name(obj.stem + '.late.o')
+    late.write_bytes(bytes(b))
+    return late
+
+
+logs = []
+objects = []
+for src, name in ((ufs_src, 'NativeUfs.cpp'), (base_src, 'IOBlockStorageDevice.cpp')):
+    obj = OUT / (Path(name).stem + '.o')
+    rc, output, errors = compile_cpp(src, obj)
+    logs.append(f'=== {name} ===\n{output}')
+    if rc:
+        (OUT / 'compile.log').write_text('\n'.join(logs))
+        print(errors or output[-3000:])
+        raise SystemExit(f'{name} compile failed rc={rc}; see build/native-ufs/compile.log')
+    late = strip_mod_init(obj, '__GLOBAL__sub_I_' + name)
+    objects.append(late)
+(OUT / 'compile.log').write_text('\n'.join(logs))
 
 archive = OUT / 'libNativeUfs.a'
 archive.unlink(missing_ok=True)
-subprocess.run(['xcrun', 'ar', 'rcs', str(archive), str(obj)], check=True)
+subprocess.run(['xcrun', 'ar', 'rcs', str(archive), *map(str, objects)], check=True)
 (OUT / 'build-report.json').write_text(json.dumps({
-    'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
+    'source_sha256': hashlib.sha256(ufs_src.read_bytes()).hexdigest(),
+    'base_source_sha256': hashlib.sha256(base_src.read_bytes()).hexdigest(),
+    'objects': [p.name for p in objects],
     'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
     'hardware_tested': False,
 }, indent=2) + '\n')

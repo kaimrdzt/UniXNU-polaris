@@ -88,6 +88,12 @@ def main():
         if storage_dst.exists():
             shutil.rmtree(storage_dst)
         shutil.copytree(storage_overlay, storage_dst)
+    storage_src = ROOT / 'scripts/overlay/storage-src'
+    if storage_src.is_dir():
+        storage_src_dst = ctx.tree / 'build/storage-abi/src'
+        if storage_src_dst.exists():
+            shutil.rmtree(storage_src_dst)
+        shutil.copytree(storage_src, storage_src_dst)
     # NativeAdrenoAccelerator.cpp includes ../NativeMetal/OriginalAcceleratorABI.h.
     # The pinned NativeMetal submodule commit does not exist upstream and its
     # main branch lacks that header; supply the audited copy from UniXNU/AdrenoMetal.
