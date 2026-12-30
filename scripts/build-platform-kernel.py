@@ -78,6 +78,13 @@ def main():
     # Overlay the fixed recipe into the tree so the optional Adreno archive builds.
     shutil.copyfile(ROOT / 'scripts/overlay/build-native-adreno-accelerator.py',
                     ctx.tree / 'scripts/build-native-adreno-accelerator.py')
+    # NativeAdrenoAccelerator.cpp includes ../NativeMetal/OriginalAcceleratorABI.h.
+    # The pinned NativeMetal submodule commit does not exist upstream and its
+    # main branch lacks that header; supply the audited copy from UniXNU/AdrenoMetal.
+    metal_dir = ctx.tree / 'drivers/NativeMetal'
+    metal_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / 'scripts/overlay/OriginalAcceleratorABI.h',
+                    metal_dir / 'OriginalAcceleratorABI.h')
     env = {key: value for key, value in os.environ.items() if not key.startswith(('XNU_', 'UNIXNU_'))}
     env.update(kernel.xnu_env(ctx))
     env.update(kernel.version_env(modules))
