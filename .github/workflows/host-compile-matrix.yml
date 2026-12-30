@@ -1,0 +1,40 @@
+name: Host Compile Matrix
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld python3
+      - name: Build board gates (host test + aarch64 cross object)
+        run: |
+          mkdir -p out/host-matrix
+          clang -O2 -Wall -Wextra -Werror -std=c99 -fsanitize=address,undefined \
+            drivers/PolarisBoard/polaris_board_gates.c drivers/PolarisBoard/test_gates.c \
+            -o out/host-matrix/test_gates
+          ./out/host-matrix/test_gates | tee out/host-matrix/test_gates.log
+          clang --target=aarch64-none-elf -ffreestanding -O2 -Wall -Wextra -Werror -std=c99 \
+            -c drivers/PolarisBoard/polaris_board_gates.c \
+            -o out/host-matrix/polaris_board_gates.aarch64.o
+          file out/host-matrix/polaris_board_gates.aarch64.o
+          llvm-nm out/host-matrix/polaris_board_gates.aarch64.o | tee out/host-matrix/nnm.txt
+      - name: Build device host tests
+        run: |
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=all -I drivers/ArmCpu tests/timer.cpp -o out/host-matrix/timer
+          ./out/host-matrix/timer
+          clang -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=all -I drivers/DarwinBoot/DarwinBootPkg/Driver \
+            tests/window-range.c -o out/host-matrix/window
+          ./out/host-matrix/window
+      - name: Byte-compile python sources
+        run: python3 -m compileall -q scripts | tee out/host-matrix/pycompile.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-compile-matrix
+          path: out/host-matrix/
