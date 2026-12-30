@@ -73,6 +73,11 @@ def main():
     # protocol, which has no REST rate limit.
     shutil.copyfile(ROOT / 'scripts/overlay/prepare-xnu-source.py',
                     ctx.tree / 'scripts/prepare-xnu-source.py')
+    # Xcode 26.2's clang rejects -Wno-unnecessary-virtual-specifier under -Werror
+    # (it strips inherited -W flags from the compile record but re-adds its own).
+    # Overlay the fixed recipe into the tree so the optional Adreno archive builds.
+    shutil.copyfile(ROOT / 'scripts/overlay/build-native-adreno-accelerator.py',
+                    ctx.tree / 'scripts/build-native-adreno-accelerator.py')
     env = {key: value for key, value in os.environ.items() if not key.startswith(('XNU_', 'UNIXNU_'))}
     env.update(kernel.xnu_env(ctx))
     env.update(kernel.version_env(modules))
